@@ -1,0 +1,547 @@
+
+import React, { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  KeyboardAvoidingView,
+  Platform,
+  SafeAreaView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+
+import * as SQLite from 'expo-sqlite';
+
+export default function App() {
+  const [db, setDb] = useState(null);
+  const [tarefas, setTarefas] = useState([]);
+  const [tela, setTela] = useState('inicio');
+  const [titulo, setTitulo] = useState('');
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState('');
+
+  useEffect(() => {
+    iniciarBanco();
+  }, []);
+
+  async function iniciarBanco() {
+    try {
+      const banco = await SQLite.openDatabaseAsync('tarefas.db');
+
+      await banco.execAsync(`
+        CREATE TABLE IF NOT EXISTS tarefas (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          titulo TEXT NOT NULL
+        );
+      `);
+
+      setDb(banco);
+      await carregarTarefas(banco);
+
+    } catch (e) {
+      setErro('Não foi possível abrir o banco de dados.');
+      console.log(e);
+    } finally {
+      setCarregando(false);
+    }
+  }
+
+  async function carregarTarefas(banco = db) {
+    if (!banco) return;
+
+    try {
+      const lista = await banco.getAllAsync(
+        'SELECT * FROM tarefas ORDER BY id DESC'
+      );
+
+      setTarefas(lista);
+
+    } catch (e) {
+      Alert.alert('Erro', 'Não foi possível carregar as tarefas.');
+      console.log(e);
+    }
+  }
+
+  async function adicionarTarefa() {
+    const texto = titulo.trim();
+
+    if (texto.length === 0) {
+      Alert.alert('Atenção', 'Digite o nome da tarefa.');
+      return;
+    }
+
+    try {
+      await db.runAsync(
+        'INSERT INTO tarefas (titulo) VALUES (?)',
+        texto
+      );
+
+      setTitulo('');
+      await carregarTarefas();
+      setTela('inicio');
+
+    } catch (e) {
+      Alert.alert('Erro', 'Não foi possível salvar a tarefa.');
+      console.log(e);
+    }
+  }
+
+  async function excluirTarefa(id) {
+    Alert.alert(
+      'Excluir tarefa',
+      'Deseja realmente excluir esta tarefa?',
+      [
+        {
+          text: 'Cancelar',
+          style: 'cancel'
+        },
+        {
+          text: 'Excluir',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await db.runAsync(
+                'DELETE FROM tarefas WHERE id = ?',
+                id
+              );
+
+              await carregarTarefas();
+
+            } catch (e) {
+              Alert.alert('Erro', 'Não foi possível excluir.');
+              console.log(e);
+            }
+          }
+        }
+      ]
+    );
+  }
+
+  function abrirTelaCadastro() {
+    setTitulo('');
+    setTela('cadastro');
+  }
+
+  if (carregando) {
+    return (
+      <SafeAreaView style={styles.carregando}>
+        <StatusBar barStyle="dark-content" />
+
+        <ActivityIndicator
+          size="large"
+          color="#2457C5"
+        />
+
+        <Text style={styles.textoCarregando}>
+          Preparando suas tarefas...
+        </Text>
+      </SafeAreaView>
+    );
+  }
+
+  if (erro) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <Text style={styles.erro}>{erro}</Text>
+
+        <Text style={styles.ajuda}>
+          Confira se a dependência expo-sqlite foi adicionada ao Snack.
+        </Text>
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <StatusBar
+        barStyle="dark-content"
+        backgroundColor="#F4F6FA"
+      />
+
+      {tela === 'inicio' ? (
+
+        <View style={styles.conteudo}>
+
+          <View style={styles.cabecalho}>
+            <Text style={styles.subtitulo}>
+              ORGANIZAÇÃO PESSOAL
+            </Text>
+
+            <Text style={styles.tituloPrincipal}>
+              Minhas tarefas
+            </Text>
+
+            <Text style={styles.descricao}>
+              Anote suas atividades e mantenha tudo organizado.
+            </Text>
+          </View>
+
+          <View style={styles.resumo}>
+            <Text style={styles.numero}>
+              {tarefas.length}
+            </Text>
+
+            <Text style={styles.textoResumo}>
+              {tarefas.length === 1
+                ? 'tarefa cadastrada'
+                : 'tarefas cadastradas'}
+            </Text>
+          </View>
+
+          <TouchableOpacity
+            style={styles.botaoPrincipal}
+            onPress={abrirTelaCadastro}
+          >
+            <Text style={styles.textoBotao}>
+              + Adicionar tarefa
+            </Text>
+          </TouchableOpacity>
+
+          <Text style={styles.tituloLista}>
+            Minha lista
+          </Text>
+
+          {tarefas.length === 0 ? (
+
+            <View style={styles.vazio}>
+              <Text style={styles.iconeVazio}>✓</Text>
+
+              <Text style={styles.textoVazio}>
+                Nenhuma tarefa por enquanto.
+              </Text>
+
+              <Text style={styles.dicaVazio}>
+                Toque em "Adicionar tarefa" para começar.
+              </Text>
+            </View>
+
+          ) : (
+
+            <FlatList
+              data={tarefas}
+              keyExtractor={(item) => String(item.id)}
+              contentContainerStyle={styles.lista}
+              renderItem={({ item }) => (
+
+                <View style={styles.itemTarefa}>
+                  <View style={styles.marcador} />
+
+                  <Text style={styles.textoTarefa}>
+                    {item.titulo}
+                  </Text>
+
+                  <TouchableOpacity
+                    style={styles.botaoExcluir}
+                    onPress={() => excluirTarefa(item.id)}
+                  >
+                    <Text style={styles.textoExcluir}>
+                      Excluir
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+              )}
+            />
+
+          )}
+
+          <Text style={styles.rodape}>
+            Os dados ficam salvos no aparelho usando SQLite.
+          </Text>
+
+        </View>
+
+      ) : (
+
+        <KeyboardAvoidingView
+          style={styles.conteudo}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+
+          <TouchableOpacity onPress={() => setTela('inicio')}>
+            <Text style={styles.voltar}>
+              ‹ Voltar
+            </Text>
+          </TouchableOpacity>
+
+          <View style={styles.cabecalhoCadastro}>
+            <Text style={styles.subtitulo}>
+              NOVA ATIVIDADE
+            </Text>
+
+            <Text style={styles.tituloPrincipal}>
+              Adicionar tarefa
+            </Text>
+
+            <Text style={styles.descricao}>
+              Escreva o que você precisa fazer.
+            </Text>
+          </View>
+
+          <Text style={styles.rotulo}>
+            Nome da tarefa
+          </Text>
+
+          <TextInput
+            style={styles.campo}
+            placeholder="Ex.: Estudar React Native"
+            placeholderTextColor="#9299A8"
+            value={titulo}
+            onChangeText={setTitulo}
+            maxLength={100}
+            returnKeyType="done"
+            onSubmitEditing={adicionarTarefa}
+          />
+
+          <TouchableOpacity
+            style={styles.botaoPrincipal}
+            onPress={adicionarTarefa}
+          >
+            <Text style={styles.textoBotao}>
+              Salvar tarefa
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.botaoSecundario}
+            onPress={() => setTela('inicio')}
+          >
+            <Text style={styles.textoSecundario}>
+              Cancelar
+            </Text>
+          </TouchableOpacity>
+
+        </KeyboardAvoidingView>
+
+      )}
+
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+
+  container: {
+    flex: 1,
+    backgroundColor: '#F4F6FA',
+  },
+
+  conteudo: {
+    flex: 1,
+    paddingHorizontal: 22,
+    paddingTop: 25,
+  },
+
+  carregando: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F4F6FA',
+  },
+
+  textoCarregando: {
+    marginTop: 12,
+    color: '#596273',
+    fontSize: 15,
+  },
+
+  cabecalho: {
+    marginBottom: 20,
+  },
+
+  subtitulo: {
+    color: '#2457C5',
+    fontSize: 11,
+    fontWeight: 'bold',
+    letterSpacing: 1.5,
+    marginBottom: 8,
+  },
+
+  tituloPrincipal: {
+    color: '#17243B',
+    fontSize: 29,
+    fontWeight: 'bold',
+  },
+
+  descricao: {
+    color: '#687386',
+    fontSize: 14,
+    lineHeight: 21,
+    marginTop: 7,
+  },
+
+  resumo: {
+    backgroundColor: '#E5EDFF',
+    borderRadius: 14,
+    padding: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+
+  numero: {
+    color: '#2457C5',
+    fontSize: 25,
+    fontWeight: 'bold',
+    marginRight: 10,
+  },
+
+  textoResumo: {
+    color: '#344766',
+    fontSize: 14,
+  },
+
+  botaoPrincipal: {
+    backgroundColor: '#2457C5',
+    paddingVertical: 15,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginBottom: 24,
+  },
+
+  textoBotao: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: 'bold',
+  },
+
+  tituloLista: {
+    color: '#17243B',
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginBottom: 12,
+  },
+
+  lista: {
+    paddingBottom: 15,
+  },
+
+  itemTarefa: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+
+  marcador: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    backgroundColor: '#2457C5',
+    marginRight: 11,
+  },
+
+  textoTarefa: {
+    color: '#263247',
+    fontSize: 14,
+    flex: 1,
+  },
+
+  botaoExcluir: {
+    paddingVertical: 7,
+    paddingHorizontal: 9,
+  },
+
+  textoExcluir: {
+    color: '#C34242',
+    fontSize: 12,
+    fontWeight: 'bold',
+  },
+
+  vazio: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 25,
+    alignItems: 'center',
+    marginTop: 5,
+  },
+
+  iconeVazio: {
+    color: '#2457C5',
+    fontSize: 30,
+    fontWeight: 'bold',
+    marginBottom: 8,
+  },
+
+  textoVazio: {
+    color: '#263247',
+    fontSize: 15,
+    fontWeight: 'bold',
+  },
+
+  dicaVazio: {
+    color: '#7A8495',
+    fontSize: 12,
+    marginTop: 6,
+    textAlign: 'center',
+  },
+
+  rodape: {
+    color: '#8992A1',
+    fontSize: 11,
+    textAlign: 'center',
+    paddingVertical: 12,
+  },
+
+  voltar: {
+    color: '#2457C5',
+    fontSize: 17,
+    fontWeight: 'bold',
+    marginBottom: 30,
+  },
+
+  cabecalhoCadastro: {
+    marginBottom: 30,
+  },
+
+  rotulo: {
+    color: '#263247',
+    fontSize: 14,
+    fontWeight: 'bold',
+    marginBottom: 9,
+  },
+
+  campo: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DCE2EC',
+    borderRadius: 11,
+    paddingHorizontal: 14,
+    paddingVertical: 15,
+    color: '#263247',
+    fontSize: 15,
+    marginBottom: 20,
+  },
+
+  botaoSecundario: {
+    paddingVertical: 13,
+    alignItems: 'center',
+  },
+
+  textoSecundario: {
+    color: '#687386',
+    fontSize: 14,
+    fontWeight: 'bold',
+  },
+
+  erro: {
+    color: '#B3261E',
+    fontSize: 17,
+    fontWeight: 'bold',
+    margin: 22,
+  },
+
+  ajuda: {
+    color: '#687386',
+    fontSize: 14,
+    marginHorizontal: 22,
+  },
+
+});
